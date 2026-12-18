@@ -1,6 +1,6 @@
 # Padel Score (Forerunner 165 Music)
 
-Connect IQ watch app that keeps the padel score. Spec: `Padel score app for Forerunner 165 Music – agent handoff.md`.
+Connect IQ watch app that keeps the padel score.
 
 ## Match setup
 
