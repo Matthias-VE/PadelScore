@@ -1,0 +1,9 @@
+<fitContributions>
+    <fitField id="6" displayInChart="false" displayInActivitySummary="true" sortOrder="0" dataLabel="@Strings.Winner" unitLabel="@Strings.Side" />
+    <fitField id="0" displayInChart="false" displayInActivitySummary="true" sortOrder="1" precision="0" dataLabel="@Strings.Set1Them" unitLabel="@Strings.Games" />
+    <fitField id="1" displayInChart="false" displayInActivitySummary="true" sortOrder="2" precision="0" dataLabel="@Strings.Set1Us" unitLabel="@Strings.Games" />
+    <fitField id="2" displayInChart="false" displayInActivitySummary="true" sortOrder="3" precision="0" dataLabel="@Strings.Set2Them" unitLabel="@Strings.Games" />
+    <fitField id="3" displayInChart="false" displayInActivitySummary="true" sortOrder="4" precision="0" dataLabel="@Strings.Set2Us" unitLabel="@Strings.Games" />
+    <fitField id="4" displayInChart="false" displayInActivitySummary="true" sortOrder="5" precision="0" dataLabel="@Strings.Set3Them" unitLabel="@Strings.GamesOrPoints" />
+    <fitField id="5" displayInChart="false" displayInActivitySummary="true" sortOrder="6" precision="0" dataLabel="@Strings.Set3Us" unitLabel="@Strings.GamesOrPoints" />
+</fitContributions>

@@ -1,0 +1,13 @@
+<strings>
+    <string id="AppName">Padel Score</string>
+    <string id="Set1Them">Set 1 Them</string>
+    <string id="Set1Us">Set 1 Us</string>
+    <string id="Set2Them">Set 2 Them</string>
+    <string id="Set2Us">Set 2 Us</string>
+    <string id="Set3Them">Set 3 / STB Them</string>
+    <string id="Set3Us">Set 3 / STB Us</string>
+    <string id="Winner">Winner</string>
+    <string id="Games">games</string>
+    <string id="GamesOrPoints">games / pts</string>
+    <string id="Side">side</string>
+</strings>

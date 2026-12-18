@@ -1,0 +1,7 @@
+bin/
+*.der
+*.pem
+.DS_Store
+
+# Agent handover document (kept local)
+*agent handoff.md
