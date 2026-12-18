@@ -1,78 +1,101 @@
 import Toybox.Graphics;
 import Toybox.Lang;
-import Toybox.System;
 import Toybox.WatchUi;
 
-const ROW_GOLDEN = 0;
-const ROW_DECIDER = 1;
-const ROW_START = 2;
-const ROW_COUNT = 3;
+// A match configuration: [setTo9, golden, superTb].
+const CFG_SET_TO_9 = 0;
+const CFG_GOLDEN = 1;
+const CFG_SUPER_TB = 2;
 
-// Row centres as a share of screen height.
-const ROW_Y = [37, 58, 79];
+// Fixed presets: name, then the configuration. The last preset is Custom.
+const PRESET_NAMES = ["1 set to 9 · GP", "3 sets · deuce", "2 sets + STB · GP", "Custom"];
+const PRESET_CONFIGS = [
+    [true, true, false],
+    [false, false, false],
+    [false, true, true]
+];
+const PRESET_CUSTOM = 3;
 
-// Match setup: golden point and deciding set, chosen fresh for every match.
-// Also shows the one-time Always On note on the very first launch.
-class SetupView extends WatchUi.View {
-    var golden as Boolean;
-    var superTb as Boolean;
-    var focus as Number = ROW_START;
-    var showNote as Boolean;
+function describeConfig(cfg as Array<Boolean>) as String {
+    var format = "3 sets";
+    if (cfg[CFG_SET_TO_9]) {
+        format = "1 set to 9";
+    } else if (cfg[CFG_SUPER_TB]) {
+        format = "2 sets + super TB";
+    }
+    return format + ", " + (cfg[CFG_GOLDEN] ? "golden point" : "deuce");
+}
 
+// Setup menu: Start (with a summary), Preset, and for Custom the individual options.
+// Works with UP / DOWN / START and touch. BACK leaves the app.
+function buildSetupMenu(focus as Symbol) as [WatchUi.Menu2, WatchUi.Menu2InputDelegate] {
+    var app = getApp();
+    var preset = app.presetIndex();
+    var cfg = app.currentConfig();
+    var menu = new WatchUi.Menu2({:title => "New match"});
+    var ids = [:start, :preset] as Array<Symbol>;
+
+    menu.addItem(new WatchUi.MenuItem("Start", describeConfig(cfg), :start, null));
+    menu.addItem(new WatchUi.MenuItem("Preset", PRESET_NAMES[preset] as String, :preset, null));
+    if (preset == PRESET_CUSTOM) {
+        menu.addItem(new WatchUi.MenuItem("Format", cfg[CFG_SET_TO_9] ? "1 set to 9" : "Best of 3 sets", :format, null));
+        ids.add(:format);
+        menu.addItem(new WatchUi.ToggleMenuItem("Golden point", {:enabled => "On", :disabled => "Off (deuce)"},
+            :golden, cfg[CFG_GOLDEN], null));
+        ids.add(:golden);
+        if (!cfg[CFG_SET_TO_9]) {
+            menu.addItem(new WatchUi.MenuItem("Deciding set", cfg[CFG_SUPER_TB] ? "Super tiebreak" : "Third set", :decider, null));
+            ids.add(:decider);
+        }
+    }
+    var idx = ids.indexOf(focus);
+    menu.setFocus(idx >= 0 ? idx : 0);
+    return [menu, new SetupMenuDelegate()];
+}
+
+function showSetupMenu(focus as Symbol) as Void {
+    var pair = buildSetupMenu(focus);
+    WatchUi.switchToView(pair[0], pair[1], WatchUi.SLIDE_IMMEDIATE);
+}
+
+class SetupMenuDelegate extends WatchUi.Menu2InputDelegate {
+    function initialize() {
+        Menu2InputDelegate.initialize();
+    }
+
+    function onSelect(item as WatchUi.MenuItem) as Void {
+        var app = getApp();
+        var id = item.getId();
+        if (id == :start) {
+            app.startMatch(app.currentConfig());
+            return;
+        }
+        if (id == :preset) {
+            app.setPresetIndex((app.presetIndex() + 1) % PRESET_NAMES.size());
+        } else {
+            var c = app.customConfig();
+            if (id == :format) {
+                c[CFG_SET_TO_9] = !c[CFG_SET_TO_9];
+            } else if (id == :golden) {
+                c[CFG_GOLDEN] = (item as WatchUi.ToggleMenuItem).isEnabled();
+            } else if (id == :decider) {
+                c[CFG_SUPER_TB] = !c[CFG_SUPER_TB];
+            }
+            app.setCustomConfig(c);
+        }
+        showSetupMenu(id as Symbol);
+    }
+}
+
+// One-time note on the very first launch: set the activity display to Always On.
+class NoteView extends WatchUi.View {
     function initialize() {
         View.initialize();
-        var app = getApp();
-        golden = app.lastGolden();
-        superTb = app.lastSuperTb();
-        showNote = !app.noteDone();
     }
 
     function onUpdate(dc as Dc) as Void {
         dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_BLACK);
         dc.clear();
-        if (showNote) {
-            drawNote(dc);
-            return;
-        }
-        var w = dc.getWidth();
-        var h = dc.getHeight();
-        var cx = w / 2;
-        var vc = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
-
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 17 / 100, Graphics.FONT_SMALL, "New match", vc);
-
-        drawRow(dc, ROW_GOLDEN, "Golden point", golden ? "On" : "Off");
-        drawRow(dc, ROW_DECIDER, "Deciding set", superTb ? "Super tiebreak" : "Third set");
-
-        var y = h * (ROW_Y[ROW_START] as Number) / 100;
-        var focused = focus == ROW_START;
-        dc.setColor(focused ? Graphics.COLOR_GREEN : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        if (focused) {
-            dc.setPenWidth(3);
-            dc.drawRoundedRectangle(cx - 70, y - 24, 140, 48, 24);
-        }
-        dc.drawText(cx, y, Graphics.FONT_SMALL, "START", vc);
-    }
-
-    private function drawRow(dc as Dc, row as Number, label as String, value as String) as Void {
-        var w = dc.getWidth();
-        var h = dc.getHeight();
-        var cx = w / 2;
-        var y = h * (ROW_Y[row] as Number) / 100;
-        var focused = focus == row;
-        if (focused) {
-            dc.setColor(Graphics.COLOR_GREEN, Graphics.COLOR_TRANSPARENT);
-            dc.setPenWidth(2);
-            dc.drawRoundedRectangle(w * 12 / 100, y - 36, w * 76 / 100, 72, 16);
-        }
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, y - 14, Graphics.FONT_XTINY, label, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        dc.setColor(focused ? Graphics.COLOR_GREEN : Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, y + 14, Graphics.FONT_SMALL, value, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-    }
-
-    private function drawNote(dc as Dc) as Void {
         var cx = dc.getWidth() / 2;
         var h = dc.getHeight();
         var vc = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
@@ -84,108 +107,49 @@ class SetupView extends WatchUi.View {
         dc.setColor(Graphics.COLOR_GREEN, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx, h * 84 / 100, Graphics.FONT_XTINY, "Press START", vc);
     }
-
-    function dismissNote() as Void {
-        showNote = false;
-        getApp().setNoteDone();
-        WatchUi.requestUpdate();
-    }
-
-    function move(delta as Number) as Void {
-        focus = (focus + delta + ROW_COUNT) % ROW_COUNT;
-        WatchUi.requestUpdate();
-    }
-
-    function activate(row as Number) as Void {
-        focus = row;
-        if (row == ROW_GOLDEN) {
-            golden = !golden;
-        } else if (row == ROW_DECIDER) {
-            superTb = !superTb;
-        } else {
-            getApp().startMatch(golden, superTb);
-            return;
-        }
-        WatchUi.requestUpdate();
-    }
-
-    // Row under a tap, or -1.
-    function rowAt(y as Number) as Number {
-        var h = System.getDeviceSettings().screenHeight;
-        var pct = y * 100 / h;
-        if (pct >= 26 && pct < 48) {
-            return ROW_GOLDEN;
-        }
-        if (pct >= 48 && pct < 69) {
-            return ROW_DECIDER;
-        }
-        if (pct >= 69) {
-            return ROW_START;
-        }
-        return -1;
-    }
 }
 
-class SetupDelegate extends WatchUi.BehaviorDelegate {
+class NoteDelegate extends WatchUi.BehaviorDelegate {
     function initialize() {
         BehaviorDelegate.initialize();
     }
 
-    private function view() as SetupView {
-        return WatchUi.getCurrentView()[0] as SetupView;
+    private function dismiss() as Boolean {
+        getApp().setNoteDone();
+        showSetupMenu(:start);
+        return true;
     }
 
+    // Any button or tap closes the tip, except BACK, which leaves the app.
     function onKey(evt as WatchUi.KeyEvent) as Boolean {
-        var v = view();
-        var key = evt.getKey();
-        if (v.showNote) {
-            if (key == WatchUi.KEY_ESC) {
-                return false; // leave the app
-            }
-            v.dismissNote();
-            return true;
+        if (evt.getKey() == WatchUi.KEY_ESC) {
+            return false;
         }
-        if (key == WatchUi.KEY_UP) {
-            v.move(-1);
-            return true;
-        }
-        if (key == WatchUi.KEY_DOWN) {
-            v.move(1);
-            return true;
-        }
-        if (key == WatchUi.KEY_ENTER) {
-            v.activate(v.focus);
-            return true;
-        }
-        return false; // BACK exits the app from the setup screen
+        return dismiss();
     }
 
     function onTap(evt as WatchUi.ClickEvent) as Boolean {
-        var v = view();
-        if (v.showNote) {
-            v.dismissNote();
-            return true;
-        }
-        var row = v.rowAt(evt.getCoordinates()[1]);
-        if (row >= 0) {
-            v.activate(row);
-        }
-        return true;
+        return dismiss();
     }
 
-    function onSwipe(evt as WatchUi.SwipeEvent) as Boolean {
-        return true;
-    }
-
+    // Behaviour fallbacks, in case a press arrives only as a behaviour.
     function onSelect() as Boolean {
-        return true;
+        return dismiss();
     }
 
     function onNextPage() as Boolean {
-        return true;
+        return dismiss();
     }
 
     function onPreviousPage() as Boolean {
+        return dismiss();
+    }
+
+    function onMenu() as Boolean {
+        return dismiss();
+    }
+
+    function onSwipe(evt as WatchUi.SwipeEvent) as Boolean {
         return true;
     }
 }

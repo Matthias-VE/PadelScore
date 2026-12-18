@@ -49,9 +49,9 @@ class ResumeView extends WatchUi.View {
     }
 }
 
-class ResumeDelegate extends WatchUi.BehaviorDelegate {
+class ResumeDelegate extends WatchUi.InputDelegate {
     function initialize() {
-        BehaviorDelegate.initialize();
+        InputDelegate.initialize();
     }
 
     function onKey(evt as WatchUi.KeyEvent) as Boolean {
@@ -64,7 +64,7 @@ class ResumeDelegate extends WatchUi.BehaviorDelegate {
         return true;
     }
 
-    // Top half resumes, bottom half starts a new match.
+    // Top part resumes, bottom part starts a new match.
     function onTap(evt as WatchUi.ClickEvent) as Boolean {
         var y = evt.getCoordinates()[1];
         if (y < System.getDeviceSettings().screenHeight * 61 / 100) {
@@ -76,10 +76,6 @@ class ResumeDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onSwipe(evt as WatchUi.SwipeEvent) as Boolean { return true; }
-    function onBack() as Boolean { return true; }
-    function onSelect() as Boolean { return true; }
-    function onNextPage() as Boolean { return true; }
-    function onPreviousPage() as Boolean { return true; }
 }
 
 // Final score. START goes on to Save / Discard; BACK undoes the last point.
@@ -142,10 +138,19 @@ class FinalDelegate extends WatchUi.BehaviorDelegate {
     }
 
     function onSwipe(evt as WatchUi.SwipeEvent) as Boolean { return true; }
-    function onBack() as Boolean { return true; }
-    function onSelect() as Boolean { return true; }
     function onNextPage() as Boolean { return true; }
     function onPreviousPage() as Boolean { return true; }
+
+    // Button behaviours, for devices that do not send onKey.
+    function onSelect() as Boolean {
+        getApp().openSaveMenu(false);
+        return true;
+    }
+
+    function onBack() as Boolean {
+        getApp().undoPoint();
+        return true;
+    }
 }
 
 // Pause menu: Resume / End match. Recording is paused while it is open.

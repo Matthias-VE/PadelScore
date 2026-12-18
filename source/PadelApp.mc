@@ -5,8 +5,8 @@ import Toybox.Lang;
 import Toybox.System;
 import Toybox.WatchUi;
 
-const KEY_GOLDEN = "setGolden";
-const KEY_SUPER_TB = "setSuperTb";
+const KEY_PRESET = "preset";
+const KEY_CUSTOM = "custom";
 const KEY_NOTE_DONE = "noteDone";
 const KEY_MATCH = "match";
 
@@ -28,7 +28,16 @@ class PadelApp extends Application.AppBase {
                 return [new ResumeView(m), new ResumeDelegate()];
             }
         }
-        return [new SetupView(), new SetupDelegate()];
+        return setupViews();
+    }
+
+    // The first-launch note, then the setup menu.
+    function setupViews() as [WatchUi.Views, WatchUi.InputDelegates] {
+        if (!noteDone()) {
+            return [new NoteView(), new NoteDelegate()];
+        }
+        var pair = buildSetupMenu(:start);
+        return [pair[0], pair[1]];
     }
 
     function onStop(state as Dictionary?) as Void {
@@ -42,12 +51,43 @@ class PadelApp extends Application.AppBase {
 
     // ---- Settings ----------------------------------------------------------
 
-    function lastGolden() as Boolean {
-        return storedBool(KEY_GOLDEN);
+    // Last used preset (pre-selected on the setup menu).
+    function presetIndex() as Number {
+        var v = Storage.getValue(KEY_PRESET);
+        if (v instanceof Number && v >= 0 && v < PRESET_NAMES.size()) {
+            return v;
+        }
+        return 0;
     }
 
-    function lastSuperTb() as Boolean {
-        return storedBool(KEY_SUPER_TB);
+    function setPresetIndex(i as Number) as Void {
+        Storage.setValue(KEY_PRESET, i);
+    }
+
+    // Custom preset values: [setTo9, golden, superTb].
+    function customConfig() as Array<Boolean> {
+        var v = Storage.getValue(KEY_CUSTOM);
+        if (v instanceof Array && v.size() == 3) {
+            var c = [false, false, false] as Array<Boolean>;
+            for (var i = 0; i < 3; i++) {
+                var b = v[i];
+                c[i] = (b instanceof Boolean) ? b : false;
+            }
+            return c;
+        }
+        return [false, false, false] as Array<Boolean>;
+    }
+
+    function setCustomConfig(c as Array<Boolean>) as Void {
+        Storage.setValue(KEY_CUSTOM, c as Storage.ValueType);
+    }
+
+    function currentConfig() as Array<Boolean> {
+        var i = presetIndex();
+        if (i == PRESET_CUSTOM) {
+            return customConfig();
+        }
+        return PRESET_CONFIGS[i] as Array<Boolean>;
     }
 
     function noteDone() as Boolean {
@@ -65,10 +105,8 @@ class PadelApp extends Application.AppBase {
 
     // ---- Match flow --------------------------------------------------------
 
-    function startMatch(golden as Boolean, superTb as Boolean) as Void {
-        Storage.setValue(KEY_GOLDEN, golden);
-        Storage.setValue(KEY_SUPER_TB, superTb);
-        match = new MatchScore(golden, superTb);
+    function startMatch(cfg as Array<Boolean>) as Void {
+        match = new MatchScore(cfg[CFG_GOLDEN], cfg[CFG_SUPER_TB], cfg[CFG_SET_TO_9]);
         saveMatchState();
         recorder.start();
         showScore(true);
@@ -83,7 +121,7 @@ class PadelApp extends Application.AppBase {
     function discardStoredMatch() as Void {
         match = null;
         Storage.deleteValue(KEY_MATCH);
-        WatchUi.switchToView(new SetupView(), new SetupDelegate(), WatchUi.SLIDE_IMMEDIATE);
+        showSetupMenu(:start);
     }
 
     // Shows the match screen, or the final screen when the match is over.
@@ -102,6 +140,14 @@ class PadelApp extends Application.AppBase {
     function scorePoint(side as Number) as Void {
         var m = match;
         if (m == null) {
+            return;
+        }
+        if (m.needsServer()) {
+            // First UP / DOWN of a match picks who serves first; it is not a point.
+            m.chooseServer(side);
+            saveMatchState();
+            buzz(100);
+            WatchUi.requestUpdate();
             return;
         }
         var ev = m.point(side);
@@ -185,7 +231,7 @@ class PadelApp extends Application.AppBase {
         match = null;
         Storage.deleteValue(KEY_MATCH);
         buzz(100);
-        WatchUi.switchToView(new SetupView(), new SetupDelegate(), WatchUi.SLIDE_IMMEDIATE);
+        showSetupMenu(:start);
     }
 
     // ---- Helpers -----------------------------------------------------------

@@ -18,7 +18,7 @@ enum ScoreEvent {
 
 enum PlayMode {
     MODE_GAME = 0, // normal game
-    MODE_TB = 1,   // tiebreak at 6-6, first to 7
+    MODE_TB = 1,   // tiebreak at 6-6 (8-8 in a set to 9), first to 7
     MODE_STB = 2   // super tiebreak as deciding set, first to 10
 }
 
@@ -29,21 +29,32 @@ const I_S = 4;      // sets Them, Us
 const I_MODE = 6;   // PlayMode
 const I_WIN = 7;    // winner side, -1 while playing
 const I_HIST = 8;   // completed sets: [them, us] x 3, -1 when not played
-const STATE_LEN = 14;
+const I_SRV = 14;   // side serving this game (in a tiebreak: the side that served its first point), -1 until chosen
+const STATE_LEN = 15;
+
+// Court side a serve is hit from.
+const COURT_RIGHT = 0;
+const COURT_LEFT = 1;
+
+// History entries: 0/1 = point won by Them/Us, 2/3 = Them/Us chosen to serve first.
+const H_SERVE = 2;
 
 class MatchScore {
     var golden as Boolean;
     var superTb as Boolean;
+    // One set to 9 games (tiebreak at 8-8) instead of best of 3 sets to 6.
+    var proSet as Boolean;
     var state as Array<Number>;
     // Full snapshots, one pushed before every point.
     var undoStack as Array<Array<Number> >;
-    // Side that won each point; used to persist and rebuild the match.
+    // Every action (point or serve choice, see H_SERVE); used to persist and rebuild the match.
     var history as Array<Number>;
 
-    function initialize(goldenPoint as Boolean, superTiebreak as Boolean) {
+    function initialize(goldenPoint as Boolean, superTiebreak as Boolean, oneSetTo9 as Boolean) {
         golden = goldenPoint;
-        superTb = superTiebreak;
-        state = [0, 0, 0, 0, 0, 0, MODE_GAME, -1, -1, -1, -1, -1, -1, -1] as Array<Number>;
+        proSet = oneSetTo9;
+        superTb = superTiebreak && !oneSetTo9;
+        state = [0, 0, 0, 0, 0, 0, MODE_GAME, -1, -1, -1, -1, -1, -1, -1, -1] as Array<Number>;
         undoStack = [] as Array<Array<Number> >;
         history = [] as Array<Number>;
     }
@@ -57,6 +68,51 @@ class MatchScore {
         undoStack.add(state.slice(0, null));
         history.add(side);
         return applyPoint(side);
+    }
+
+    // Picks who serves the first game. Undoable like a point.
+    function chooseServer(side as Number) as Void {
+        if (!needsServer()) {
+            return;
+        }
+        undoStack.add(state.slice(0, null));
+        history.add(H_SERVE + side);
+        state[I_SRV] = side;
+    }
+
+    // True at the very start, before anyone has been chosen to serve.
+    function needsServer() as Boolean {
+        return state[I_SRV] < 0 && history.size() == 0;
+    }
+
+    // Side serving the next point, or -1 when unknown.
+    function server() as Number {
+        var s = state[I_SRV];
+        if (s < 0 || isOver()) {
+            return -1;
+        }
+        if (state[I_MODE] == MODE_GAME) {
+            return s;
+        }
+        // Tiebreak: first point by s, then two points each.
+        var n = state[I_P] + state[I_P + 1];
+        return (((n + 1) / 2) % 2 == 0) ? s : 1 - s;
+    }
+
+    // Court side of the next serve: COURT_RIGHT or COURT_LEFT, or -1 when unknown
+    // (no server yet, match over, or golden point, where the receiving team picks).
+    // Same rule in games and (super) tiebreaks: even point number from the right, odd from the left.
+    function serveSide() as Number {
+        if (server() < 0 || isGoldenPoint()) {
+            return -1;
+        }
+        return ((state[I_P] + state[I_P + 1]) % 2 == 0) ? COURT_RIGHT : COURT_LEFT;
+    }
+
+    private function flipServer() as Void {
+        if (state[I_SRV] >= 0) {
+            state[I_SRV] = 1 - state[I_SRV];
+        }
     }
 
     // Restores the previous snapshot exactly. Returns false when there is nothing to undo.
@@ -114,13 +170,15 @@ class MatchScore {
         var other = 1 - side;
         state[I_P] = 0;
         state[I_P + 1] = 0;
+        flipServer(); // serve changes every game
         state[I_G + side] += 1;
         var g = state[I_G + side];
         var go = state[I_G + other];
-        if (g >= 6 && g - go >= 2) {
+        if (g >= gamesToWin() && g - go >= 2) {
             return winSet(side);
         }
-        if (g == 6 && go == 6) {
+        var tbAt = proSet ? 8 : 6;
+        if (g == tbAt && go == tbAt) {
             state[I_MODE] = MODE_TB;
         }
         return EV_GAME;
@@ -137,10 +195,14 @@ class MatchScore {
             state[h + 1] = state[I_P + 1];
         } else {
             if (mode == MODE_TB) {
-                state[I_G + side] += 1; // 7-6
+                state[I_G + side] += 1; // 7-6, or 9-8 in a set to 9
             }
             state[h] = state[I_G];
             state[h + 1] = state[I_G + 1];
+        }
+        if (mode != MODE_GAME) {
+            // After a tiebreak, the side that received first in it serves the next set.
+            flipServer();
         }
 
         state[I_P] = 0;
@@ -150,7 +212,7 @@ class MatchScore {
         state[I_MODE] = MODE_GAME;
         state[I_S + side] += 1;
 
-        if (state[I_S + side] >= 2) {
+        if (state[I_S + side] >= setsToWin()) {
             state[I_WIN] = side;
             return EV_MATCH;
         }
@@ -161,6 +223,14 @@ class MatchScore {
     }
 
     // ---- Queries -----------------------------------------------------------
+
+    function gamesToWin() as Number {
+        return proSet ? 9 : 6;
+    }
+
+    function setsToWin() as Number {
+        return proSet ? 1 : 2;
+    }
 
     function isOver() as Boolean {
         return state[I_WIN] >= 0;
@@ -243,23 +313,26 @@ class MatchScore {
     // ---- Persistence -------------------------------------------------------
 
     function toDict() as Dictionary<String, Boolean or Array<Number> > {
-        return {"g" => golden, "t" => superTb, "h" => history};
+        return {"g" => golden, "t" => superTb, "p" => proSet, "h" => history};
     }
 
     // Rebuilds a match (state and undo stack) by replaying the stored points.
     static function fromDict(d as Dictionary) as MatchScore? {
         var g = d["g"];
         var t = d["t"];
+        var p = d["p"];
         var h = d["h"];
         if (!(g instanceof Boolean) || !(t instanceof Boolean) || !(h instanceof Array)) {
             return null;
         }
-        var m = new MatchScore(g as Boolean, t as Boolean);
+        var m = new MatchScore(g as Boolean, t as Boolean, (p instanceof Boolean) ? p : false);
         var pts = h as Array;
         for (var i = 0; i < pts.size(); i++) {
-            var side = pts[i];
-            if (side == THEM || side == US) {
-                m.point(side as Number);
+            var a = pts[i];
+            if (a == THEM || a == US) {
+                m.point(a as Number);
+            } else if (a == H_SERVE + THEM || a == H_SERVE + US) {
+                m.chooseServer((a as Number) - H_SERVE);
             }
         }
         return m;
